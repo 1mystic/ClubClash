@@ -15,7 +15,12 @@ import { getDb } from '@/firebase/client';
 import { useTenant } from '@/tenancy/TenantContext';
 import { useFeature } from '@/features/useFeature';
 
-type Club = { id: string; name: string; description?: string };
+type Club = {
+  docId: string;
+  id: string; // original club id used in UI/event.clubId
+  name: string;
+  description?: string | null;
+};
 type Event = { id: string; title: string; clubId: string; points?: number };
 
 function validateClub(input: { name: string; description: string }) {
@@ -43,7 +48,7 @@ export function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  const [clubIdEditing, setClubIdEditing] = useState<string | null>(null);
+  const [clubDocIdEditing, setClubDocIdEditing] = useState<string | null>(null);
   const [clubName, setClubName] = useState('');
   const [clubDescription, setClubDescription] = useState('');
 
@@ -62,7 +67,17 @@ export function AdminDashboard() {
     const clubsSnap = await getDocs(
       query(collection(db, 'clubs'), where('tenantId', '==', tenantId), limit(200)),
     );
-    setClubs(clubsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Club, 'id'>) })));
+    setClubs(
+      clubsSnap.docs.map((d) => {
+        const data = d.data() as any;
+        return {
+          docId: d.id,
+          id: String(data?.id ?? d.id),
+          name: String(data?.name ?? ''),
+          description: data?.description ?? null,
+        };
+      }),
+    );
 
     // If the `events` feature is disabled for this tenant, we must not attempt
     // to read `/events` because Firestore rules will deny it for admins.
@@ -88,6 +103,15 @@ export function AdminDashboard() {
 
   const clubOptions = useMemo(() => clubs.map((c) => ({ value: c.id, label: c.name })), [clubs]);
 
+  function toClubIdFromName(name: string) {
+    return name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+      .slice(0, 40);
+  }
+
   async function handleUpsertClub(e: FormEvent) {
     e.preventDefault();
     if (!tenantId) return;
@@ -103,17 +127,23 @@ export function AdminDashboard() {
     setBusy(true);
     try {
       const db = getDb();
-      if (clubIdEditing) {
-        await updateDoc(doc(db, 'clubs', clubIdEditing), {
-          tenantId,
+      if (clubDocIdEditing) {
+        await updateDoc(doc(db, 'clubs', clubDocIdEditing), {
           name: clubName.trim(),
           description: clubDescription.trim() || null,
           updatedAt: serverTimestamp(),
         });
         setInfo('Club updated.');
       } else {
+        const clubId = toClubIdFromName(clubName);
+        if (clubId.length < 2) {
+          setError('Club id derived from name must be at least 2 characters.');
+          setBusy(false);
+          return;
+        }
         await addDoc(collection(db, 'clubs'), {
           tenantId,
+          id: clubId,
           name: clubName.trim(),
           description: clubDescription.trim() || null,
           createdAt: serverTimestamp(),
@@ -121,7 +151,7 @@ export function AdminDashboard() {
         });
         setInfo('Club created.');
       }
-      setClubIdEditing(null);
+      setClubDocIdEditing(null);
       setClubName('');
       setClubDescription('');
       await loadData();
@@ -153,6 +183,9 @@ export function AdminDashboard() {
         title: eventTitle.trim(),
         points: eventPoints,
         description: null,
+        date: serverTimestamp(),
+        location: '',
+        type: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -193,7 +226,7 @@ export function AdminDashboard() {
   }
 
   function startEditClub(club: Club) {
-    setClubIdEditing(club.id);
+    setClubDocIdEditing(club.docId);
     setClubName(club.name);
     setClubDescription(club.description ?? '');
   }
@@ -211,7 +244,7 @@ export function AdminDashboard() {
 
         <section className="grid lg:grid-cols-2 gap-6">
           <form onSubmit={handleUpsertClub} className="bg-school-paper border-2 border-stone-200 rounded-3xl p-6 space-y-4">
-            <h2 className="text-2xl font-bold">{clubIdEditing ? 'Edit Club' : 'Create Club'}</h2>
+            <h2 className="text-2xl font-bold">{clubDocIdEditing ? 'Edit Club' : 'Create Club'}</h2>
             <input
               value={clubName}
               onChange={(e) => setClubName(e.target.value)}
@@ -228,14 +261,14 @@ export function AdminDashboard() {
             />
             <div className="flex gap-3">
               <button disabled={busy} className="px-5 py-3 rounded-xl bg-stone-900 text-white font-semibold">
-                {clubIdEditing ? 'Save Club' : 'Create Club'}
+                {clubDocIdEditing ? 'Save Club' : 'Create Club'}
               </button>
-              {clubIdEditing && (
+              {clubDocIdEditing && (
                 <button
                   type="button"
                   className="px-5 py-3 rounded-xl border-2 border-stone-200 font-semibold"
                   onClick={() => {
-                    setClubIdEditing(null);
+                    setClubDocIdEditing(null);
                     setClubName('');
                     setClubDescription('');
                   }}

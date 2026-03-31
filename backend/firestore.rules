@@ -88,6 +88,8 @@ service cloud.firestore {
       // Tenant config must be loadable before login (branding + feature flags).
       // Allow direct reads of a known tenant id, but block listing to prevent enumeration.
       allow get: if true;
+      // Queries require `read` permissions in practice; keep it restricted to super-admin.
+      allow read: if isSuperAdmin();
       allow list: if isSuperAdmin();
 
       allow create: if isSuperAdmin()
@@ -97,6 +99,9 @@ service cloud.firestore {
         && request.resource.data.features.leaderboard is bool
         && request.resource.data.features.events is bool
         && request.resource.data.features.certificates is bool;
+
+      // Super admin can update tenant documents without strict field-shape checks.
+      allow update: if isSuperAdmin();
 
       allow update: if canAdminWriteTenant(tenantId)
         && request.resource.data.subdomain == resource.data.subdomain

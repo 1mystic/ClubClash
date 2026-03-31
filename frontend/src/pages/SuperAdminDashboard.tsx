@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   serverTimestamp,
@@ -14,6 +15,8 @@ import {
 import { PageTransition } from '@/components/ui/motion';
 import { getDb } from '@/firebase/client';
 import { useSuperAdminAccess } from '@/admin/useSuperAdminAccess';
+import { CLUBS, EVENTS } from '@/lib/data';
+import { useTenant } from '@/tenancy/TenantContext';
 
 type Tenant = {
   id: string;
@@ -22,7 +25,13 @@ type Tenant = {
   features?: { leaderboard?: boolean; events?: boolean; certificates?: boolean };
 };
 
-type Club = { id: string; tenantId: string; name: string; description?: string | null };
+type Club = {
+  docId: string;
+  id: string; // original club id
+  tenantId: string;
+  name: string;
+  description?: string | null;
+};
 type Event = { id: string; tenantId: string; clubId: string; title: string; points?: number };
 
 function validateClubInput(input: { name: string; description?: string }) {
@@ -41,6 +50,7 @@ function validateEventInput(input: { title: string; clubId: string; points: numb
 export function SuperAdminDashboard() {
   // Hard guard: even if route guard fails, rules will block reads/writes without correct role.
   const _access = useSuperAdminAccess();
+  const tenant = useTenant();
 
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [clubs, setClubs] = useState<Club[]>([]);
@@ -82,17 +92,50 @@ export function SuperAdminDashboard() {
         features: data?.features ?? undefined,
       };
     });
-    setTenants(list);
-    if (!selectedTenantId && list[0]) {
-      setSelectedTenantId(list[0]!.id);
+
+    let nextList = list;
+    if (list.length === 0) {
+      const fallbackTenantId =
+        tenant.status === 'ready'
+          ? tenant.tenant.id
+          : (import.meta.env.VITE_DEFAULT_TENANT as string | undefined);
+
+      if (fallbackTenantId) {
+        const snap = await getDoc(doc(db, 'tenants', fallbackTenantId));
+        if (snap.exists()) {
+          const data = snap.data() as any;
+          nextList = [
+            {
+              id: snap.id,
+              name: String(data?.name ?? snap.id),
+              subdomain: String(data?.subdomain ?? snap.id),
+              features: data?.features ?? undefined,
+            },
+          ];
+        }
+      }
     }
+
+    setTenants(nextList);
+    if (!selectedTenantId && nextList[0]) setSelectedTenantId(nextList[0]!.id);
   }
 
   async function loadTenantScopedData(tenantId: string) {
     const clubsSnap = await getDocs(
       query(collection(db, 'clubs'), where('tenantId', '==', tenantId), limit(200)),
     );
-    setClubs(clubsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Club, 'id'>) })));
+    setClubs(
+      clubsSnap.docs.map((d) => {
+        const data = d.data() as any;
+        return {
+          docId: d.id,
+          id: String(data?.id ?? d.id),
+          tenantId: String(data?.tenantId ?? tenantId),
+          name: String(data?.name ?? ''),
+          description: data?.description ?? null,
+        };
+      }),
+    );
 
     const eventsSnap = await getDocs(
       query(collection(db, 'events'), where('tenantId', '==', tenantId), limit(200)),
@@ -130,8 +173,20 @@ export function SuperAdminDashboard() {
 
     setBusy(true);
     try {
+      const clubKey = clubName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '')
+        .slice(0, 40);
+      if (clubKey.length < 2) {
+        setError('Club id derived from name must be at least 2 characters.');
+        setBusy(false);
+        return;
+      }
       await addDoc(collection(db, 'clubs'), {
         tenantId: selectedTenantId,
+        id: clubKey,
         name: clubName.trim(),
         description: clubDescription.trim() || null,
         createdAt: serverTimestamp(),
@@ -166,6 +221,9 @@ export function SuperAdminDashboard() {
         title: eventTitle.trim(),
         points: eventPoints,
         description: null,
+        date: serverTimestamp(),
+        location: '',
+        type: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -199,6 +257,86 @@ export function SuperAdminDashboard() {
       await loadTenants();
     } catch {
       setError('Unable to save features.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSeedSampleData() {
+    if (!selectedTenantId) return;
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+
+    try {
+      const db = getDb();
+
+      // Ensure all key feature flags are enabled for the tenant.
+      await setDoc(
+        doc(db, 'tenants', selectedTenantId),
+        {
+          features: {
+            leaderboard: true,
+            events: true,
+            certificates: true,
+          },
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+      setFeatureLeaderboard(true);
+      setFeatureEvents(true);
+
+      // Clubs
+      await Promise.all(
+        CLUBS.map(async (club) => {
+          const docId = `${selectedTenantId}_${club.id}`;
+          await setDoc(doc(db, 'clubs', docId), {
+            tenantId: selectedTenantId,
+            id: club.id,
+            clubKey: club.id,
+            name: club.name,
+            description: club.description,
+            points: club.points,
+            members: club.members,
+            color: club.color,
+            // Store achievements; UI can render from this if/when we wire it to Firestore.
+            achievements: club.achievements,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }),
+      );
+
+      // Events (store a deterministic join to the seeded club doc)
+      await Promise.all(
+        EVENTS.map(async (event) => {
+          const docId = `${selectedTenantId}_${event.id}`;
+          await setDoc(doc(db, 'events', docId), {
+            tenantId: selectedTenantId,
+            id: event.id,
+            eventKey: event.id,
+            clubId: event.clubId, // original club id (e.g. "coding")
+            clubKey: event.clubId,
+            title: event.title,
+            points: 10,
+            description: `${event.type} • ${event.location}`,
+            // Keep `date` for future UI wiring.
+            date: event.date,
+            location: event.location,
+            type: event.type,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }),
+      );
+
+      // Refresh local state
+      await loadTenantScopedData(selectedTenantId);
+      setInfo('Seeded demo clubs & events into Firestore.');
+    } catch (e: any) {
+      const msg = e?.message ? String(e.message) : 'Unknown error';
+      setError(`Seeding failed: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -315,6 +453,14 @@ export function SuperAdminDashboard() {
             <button disabled={busy} onClick={handleSaveFeatures} className="px-5 py-3 rounded-xl bg-stone-900 text-white font-semibold">
               Save features
             </button>
+              <button
+                disabled={busy || !selectedTenantId}
+                onClick={handleSeedSampleData}
+                className="px-5 py-3 rounded-xl border-2 border-stone-200 font-semibold"
+                type="button"
+              >
+                Seed demo data
+              </button>
           </div>
         </section>
 

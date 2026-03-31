@@ -18,6 +18,7 @@ interface ImportMetaEnv {
   readonly VITE_STORAGE_EMULATOR_PORT?: string;
   readonly VITE_AUTH_EMULATOR_HOST?: string;
   readonly VITE_AUTH_EMULATOR_PORT?: string;
+  readonly VITE_SUPPORT_EMAIL?: string;
 }
 
 interface ImportMeta {

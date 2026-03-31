@@ -6,6 +6,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { Home } from "./pages/Home";
+import { Landing } from "./pages/Landing";
 import { Clubs } from "./pages/Clubs";
 import { ClubDetail } from "./pages/ClubDetail";
 import { Leaderboard } from "./pages/Leaderboard";
@@ -17,9 +18,11 @@ import { AdminDashboard } from "./pages/AdminDashboard";
 import { RequireAdmin } from "./admin/RequireAdmin";
 import { SuperAdminDashboard } from "./pages/SuperAdminDashboard";
 import { RequireSuperAdmin } from "./admin/RequireSuperAdmin";
+import { useUserProfile } from "./auth/useUserProfile";
 
 function AppRoutes() {
   const tenant = useTenant();
+  const user = useUserProfile();
   if (tenant.status === "loading") {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -30,13 +33,17 @@ function AppRoutes() {
     );
   }
 
-  if (tenant.status === "invalid") return <InvalidTenant reason={tenant.reason} />;
+  if (tenant.status === "invalid") {
+    if (user.status !== "ready") return <Landing reason={tenant.reason} />;
+    return <InvalidTenant reason={tenant.reason} />;
+  }
   if (tenant.status === "error") return <InvalidTenant reason="Unexpected error while loading tenant." />;
 
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Layout />}>
+        <Route path="/" element={<Landing />} />
+        <Route path="/app" element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="clubs" element={<Clubs />} />
           <Route path="clubs/:id" element={<ClubDetail />} />

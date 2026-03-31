@@ -27,12 +27,12 @@ export function Layout() {
 
   const navItems = useMemo(() => {
     const items = [
-      { to: "/", icon: Home, label: "Dashboard", enabled: true },
-      { to: "/clubs", icon: Users, label: "Clubs", enabled: true },
-      { to: "/leaderboard", icon: Trophy, label: "Leaderboard", enabled: leaderboard.enabled },
-      { to: "/events", icon: Calendar, label: "Events", enabled: events.enabled },
-      { to: "/admin", icon: Shield, label: "Admin", enabled: adminAccess.status === "authorized" },
-      { to: "/super-admin", icon: Shield, label: "Super Admin", enabled: superAdminAccess.status === "authorized" },
+      { to: "/app", icon: Home, label: "Dashboard", enabled: true },
+      { to: "/app/clubs", icon: Users, label: "Clubs", enabled: true },
+      { to: "/app/leaderboard", icon: Trophy, label: "Leaderboard", enabled: leaderboard.enabled },
+      { to: "/app/events", icon: Calendar, label: "Events", enabled: events.enabled },
+      { to: "/app/admin", icon: Shield, label: "Admin", enabled: adminAccess.status === "authorized" },
+      { to: "/app/super-admin", icon: Shield, label: "Super Admin", enabled: superAdminAccess.status === "authorized" },
     ];
     return items.filter((i) => i.enabled);
   }, [leaderboard.enabled, events.enabled, adminAccess.status, superAdminAccess.status]);
