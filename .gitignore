@@ -4,5 +4,25 @@ dist/
 coverage/
 .DS_Store
 *.log
-.env*
+
+# Env files
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+backend/functions/.env
+
+# Dependency folders
+frontend/node_modules/
+backend/functions/node_modules/
+
+# Editor / tool noise
+.vscode/
+.idea/
+*.swp
+
+# Keep example envs tracked
 !.env.example
+!frontend/.env.example
+!backend/functions/.env.example
