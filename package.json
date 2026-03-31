@@ -1,0 +1,12 @@
+{
+  "name": "clubnimbus",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend && npm run build --prefix backend/functions",
+    "lint": "npm run lint --prefix frontend && npm run lint --prefix backend/functions",
+    "emulators": "firebase emulators:start --only auth,firestore,functions,storage",
+    "deploy": "firebase deploy"
+  }
+}
+

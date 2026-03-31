@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ClubNimbus</title>
+    <script>
+      (function () {
+        try {
+          var host = window.location.hostname.split(':')[0] || '';
+          var parts = host.toLowerCase().split('.').filter(Boolean);
+          var subdomain = null;
+
+          if (parts.length >= 3 && parts[0] !== 'www') subdomain = parts[0];
+          else if (parts.length === 2 && parts[1] === 'localhost') subdomain = parts[0];
+
+          if (!subdomain) return;
+
+          var key = 'cc:tenantTheme:' + subdomain;
+          var raw = localStorage.getItem(key);
+          if (!raw) return;
+
+          var cached = JSON.parse(raw);
+          var root = document.documentElement;
+          if (cached && typeof cached.primary === 'string' && cached.primary) {
+            root.style.setProperty('--tenant-primary', cached.primary);
+          }
+          if (cached && typeof cached.secondary === 'string' && cached.secondary) {
+            root.style.setProperty('--tenant-secondary', cached.secondary);
+          }
+          if (cached && typeof cached.logoUrl === 'string') {
+            root.style.setProperty('--tenant-logo-url', cached.logoUrl);
+          }
+        } catch (e) {
+          // ignore: theming is best-effort
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

@@ -1,0 +1,197 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function callerUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasUserProfile() {
+      return signedIn()
+        && callerUserDoc().data.tenantId is string
+        && callerUserDoc().data.role is string;
+    }
+
+    function callerTenantId() {
+      return callerUserDoc().data.tenantId;
+    }
+
+    function callerRole() {
+      return callerUserDoc().data.role;
+    }
+
+    function isAdmin() {
+      return hasUserProfile() && callerRole() in ['admin', 'owner'];
+    }
+
+    function isMemberOrAdmin() {
+      return hasUserProfile() && callerRole() in ['member', 'admin', 'owner'];
+    }
+
+    function isSuperAdmin() {
+      return hasUserProfile() && callerRole() == 'superAdmin';
+    }
+
+    function tenantMatches(resourceTenantId) {
+      return hasUserProfile() && resourceTenantId == callerTenantId();
+    }
+
+    function callerTenantDoc() {
+      return get(/databases/$(database)/documents/tenants/$(callerTenantId()));
+    }
+
+    function featureEnabled(featureKey) {
+      return hasUserProfile()
+        && callerTenantDoc().data.features is map
+        && callerTenantDoc().data.features[featureKey] == true;
+    }
+
+    function canReadTenant(resourceTenantId) {
+      return isSuperAdmin() || (isMemberOrAdmin() && tenantMatches(resourceTenantId));
+    }
+
+    function canAdminWriteTenant(resourceTenantId) {
+      return isSuperAdmin() || (isAdmin() && resourceTenantId == callerTenantId());
+    }
+
+    function isTimestampField(v) {
+      return v is timestamp;
+    }
+
+    function validateClub(data) {
+      return data.tenantId is string
+        && data.name is string
+        && data.name.size() >= 2
+        && (data.description == null || data.description is string)
+        && (data.createdAt == null || isTimestampField(data.createdAt))
+        && (data.updatedAt == null || isTimestampField(data.updatedAt));
+    }
+
+    function validateEvent(data) {
+      return data.tenantId is string
+        && data.clubId is string
+        && data.clubId.size() > 0
+        && data.title is string
+        && data.title.size() >= 2
+        && data.points is int
+        && data.points >= 0
+        && (data.description == null || data.description is string)
+        && (data.createdAt == null || isTimestampField(data.createdAt))
+        && (data.updatedAt == null || isTimestampField(data.updatedAt));
+    }
+
+    // ---------- tenants ----------
+    match /tenants/{tenantId} {
+      // Tenant config must be loadable before login (branding + feature flags).
+      // Allow direct reads of a known tenant id, but block listing to prevent enumeration.
+      allow get: if true;
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && request.resource.data.id is string
+        && request.resource.data.subdomain is string
+        && request.resource.data.features is map
+        && request.resource.data.features.leaderboard is bool
+        && request.resource.data.features.events is bool
+        && request.resource.data.features.certificates is bool;
+
+      allow update: if canAdminWriteTenant(tenantId)
+        && request.resource.data.subdomain == resource.data.subdomain
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (request.resource.data.logoUrl == null || request.resource.data.logoUrl is string)
+        && request.resource.data.features is map
+        && request.resource.data.features.leaderboard is bool
+        && request.resource.data.features.events is bool
+        && request.resource.data.features.certificates is bool;
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      allow read: if signedIn() && (
+        request.auth.uid == userId
+        || isSuperAdmin()
+        || (isAdmin() && tenantMatches(resource.data.tenantId))
+      );
+
+      // Spark-only model: allow super-admin to manage roles.
+      // Regular users may only update their own non-sensitive fields (role/tenantId immutable).
+      allow create: if false;
+
+      allow update: if signedIn() && (
+        // Self update
+        (request.auth.uid == userId
+          && resource.data.tenantId == request.resource.data.tenantId
+          && resource.data.role == request.resource.data.role)
+        // Super admin update
+        || isSuperAdmin()
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- clubs ----------
+    match /clubs/{clubId} {
+      allow read: if canReadTenant(resource.data.tenantId);
+
+      allow create: if canAdminWriteTenant(request.resource.data.tenantId)
+        && validateClub(request.resource.data)
+        && request.resource.data.tenantId == request.resource.data.tenantId; // explicit to keep tenantId required
+
+      allow update: if canAdminWriteTenant(resource.data.tenantId)
+        && request.resource.data.tenantId == resource.data.tenantId
+        && validateClub(request.resource.data);
+
+      allow delete: if canAdminWriteTenant(resource.data.tenantId);
+    }
+
+    // ---------- events ----------
+    match /events/{eventId} {
+      allow read: if isSuperAdmin()
+        || (featureEnabled('events') && isMemberOrAdmin() && tenantMatches(resource.data.tenantId));
+
+      allow create: if (isSuperAdmin()
+        || (featureEnabled('events') && isAdmin() && request.resource.data.tenantId == callerTenantId()))
+        && validateEvent(request.resource.data);
+
+      allow update: if isSuperAdmin()
+        || (featureEnabled('events') && isAdmin() && resource.data.tenantId == callerTenantId())
+        && request.resource.data.tenantId == resource.data.tenantId
+        && validateEvent(request.resource.data);
+
+      allow delete: if isSuperAdmin()
+        || (featureEnabled('events') && isAdmin() && resource.data.tenantId == callerTenantId());
+    }
+
+    // ---------- event joins ----------
+    match /eventJoins/{joinId} {
+      allow read: if isSuperAdmin()
+        || (featureEnabled('events') && isMemberOrAdmin() && tenantMatches(resource.data.tenantId));
+
+      allow create: if isMemberOrAdmin()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.tenantId == callerTenantId()
+        && request.resource.data.eventId is string
+        && request.resource.data.eventId.size() > 0
+        // Deterministic doc id: ${eventId}_${uid} (prevents duplicates/spam)
+        && joinId == (request.resource.data.eventId + '_' + request.auth.uid)
+        && request.resource.data.joinedAt is timestamp;
+
+      allow update, delete: if false;
+    }
+
+    // ---------- leaderboard ----------
+    match /leaderboardEntries/{entryId} {
+      allow read: if isSuperAdmin()
+        || (featureEnabled('leaderboard') && isMemberOrAdmin() && tenantMatches(resource.data.tenantId));
+
+      allow write: if false;
+    }
+  }
+}
+

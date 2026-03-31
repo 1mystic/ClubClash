@@ -1,0 +1,59 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap');
+@import "tailwindcss";
+
+:root {
+  /* Fallback tenant theme (used until Firestore loads). */
+  --tenant-primary: #0f172a;   /* slate-900-ish */
+  --tenant-secondary: #f59e0b; /* amber-500-ish */
+  --tenant-logo-url: '';
+}
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  
+  --color-school-bg: #F9F8F6;
+  --color-school-ink: #1C1917;
+  --color-school-paper: #FFFFFF;
+  --color-school-accent-pink: #FFD1DC;
+  --color-school-accent-green: #C1E1C1;
+  --color-school-accent-blue: #AEC6CF;
+  --color-school-accent-yellow: #FDFD96;
+  --color-school-accent-purple: #C3B1E1;
+}
+
+/* Tenant theme helpers (use in components without Tailwind config changes). */
+.tenant-text-primary { color: var(--tenant-primary); }
+.tenant-bg-primary { background-color: var(--tenant-primary); }
+.tenant-border-primary { border-color: var(--tenant-primary); }
+.tenant-text-secondary { color: var(--tenant-secondary); }
+.tenant-bg-secondary { background-color: var(--tenant-secondary); }
+.tenant-border-secondary { border-color: var(--tenant-secondary); }
+
+body {
+  background-color: var(--color-school-bg);
+  color: var(--color-school-ink);
+  font-family: var(--font-sans);
+  background-image: radial-gradient(#E5E5E5 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-display);
+}
+
+/* Custom scrollbar for a polished look */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D6D3D1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #A8A29E;
+}

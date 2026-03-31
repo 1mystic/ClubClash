@@ -1,0 +1,27 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function tokenTenantId() {
+      return request.auth.token.tenantId;
+    }
+
+    function role() {
+      return request.auth.token.role;
+    }
+
+    function isAdmin() {
+      return signedIn() && role() in ['admin', 'owner'];
+    }
+
+    // Tenant admins can manage only their own branding assets.
+    match /tenants/{tenantId}/branding/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && tokenTenantId() == tenantId;
+    }
+  }
+}
+
